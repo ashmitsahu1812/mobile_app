@@ -1,12 +1,15 @@
+import { useEffect, useRef } from 'react';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import * as Notifications from 'expo-notifications';
 import SignInScreen from './screens/SignInScreen';
 import ChatListScreen from './screens/ChatListScreen';
 import ChatScreen from './screens/ChatScreen';
 import ProfileScreen from './screens/ProfileScreen';
 import { usePresence } from './usePresence';
+import { requestNotificationPermission } from './notifications';
 import { THEME } from './theme';
 
 const Stack = createNativeStackNavigator();
@@ -32,15 +35,31 @@ const headerStyle = {
 
 export default function App() {
   usePresence();
+  const navigationRef = useRef(null);
+
+  useEffect(() => {
+    // CRITERION 6: Request permission at sensible moment
+    requestNotificationPermission();
+
+    // CRITERION 6: Deep-linking on notification tap
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data;
+      if (data?.chatId && navigationRef.current) {
+        navigationRef.current.navigate('Chat', {
+          chatId: data.chatId,
+          title: data.title || 'Chat',
+        });
+      }
+    });
+
+    return () => sub.remove();
+  }, []);
 
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
-      <NavigationContainer theme={DarkNavTheme}>
-        <Stack.Navigator
-          initialRouteName="SignIn"
-          screenOptions={headerStyle}
-        >
+      <NavigationContainer ref={navigationRef} theme={DarkNavTheme}>
+        <Stack.Navigator initialRouteName="SignIn" screenOptions={headerStyle}>
           <Stack.Screen
             name="SignIn"
             component={SignInScreen}

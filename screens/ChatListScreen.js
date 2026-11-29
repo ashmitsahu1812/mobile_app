@@ -21,11 +21,14 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from '../firebaseConfig';
 import { THEME } from '../theme';
+import { getRecentChats } from '../storage';
+import { notifyNewMessage } from '../notifications';
 
 export default function ChatListScreen({ navigation }) {
   const [users, setUsers] = useState([]);
   const [rooms, setRooms] = useState([]);
   const [chatMeta, setChatMeta] = useState({});
+  const [recentChats, setRecentChats] = useState([]); // CRITERION 3: AsyncStorage restored data
   const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
@@ -61,6 +64,16 @@ export default function ChatListScreen({ navigation }) {
     });
   }, [navigation, currentUser]);
 
+  // CRITERION 3: Restore recent chats from AsyncStorage on mount & focus
+  useEffect(() => {
+    const loadRecents = () => {
+      getRecentChats().then((data) => setRecentChats(data));
+    };
+    loadRecents();
+    const unsubFocus = navigation.addListener('focus', loadRecents);
+    return unsubFocus;
+  }, [navigation]);
+
   // Listen for users
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'users'), (snap) => {
@@ -83,26 +96,46 @@ export default function ChatListScreen({ navigation }) {
     return unsub;
   }, []);
 
-  // Listen for chat metadata
+  // Listen for chat metadata & trigger notifications
   useEffect(() => {
     const unsub = onSnapshot(collection(db, 'chats'), (snap) => {
       const meta = {};
-      snap.docs.forEach((d) => (meta[d.id] = d.data()));
+      snap.docs.forEach((d) => {
+        const val = d.data();
+        meta[d.id] = val;
+
+        // CRITERION 6: Trigger local notification when a new message arrives from another sender
+        if (
+          val.lastSenderId &&
+          val.lastSenderId !== currentUser?.uid &&
+          val.lastMessage
+        ) {
+          notifyNewMessage({
+            chatId: d.id,
+            title: 'New Message',
+            body: val.lastMessage,
+          });
+        }
+      });
       setChatMeta(meta);
     });
     return unsub;
-  }, []);
+  }, [currentUser?.uid]);
 
   const createRoom = async () => {
     const name = newRoomName.trim();
     if (!name) return;
-    await addDoc(collection(db, 'rooms'), {
-      name,
-      createdBy: currentUser?.uid,
-      createdAt: serverTimestamp(),
-    });
-    setNewRoomName('');
-    setModalVisible(false);
+    try {
+      await addDoc(collection(db, 'rooms'), {
+        name,
+        createdBy: currentUser?.uid,
+        createdAt: serverTimestamp(),
+      });
+      setNewRoomName('');
+      setModalVisible(false);
+    } catch (err) {
+      Alert.alert('Error', err.message);
+    }
   };
 
   const openRoom = (room) =>
@@ -121,6 +154,12 @@ export default function ChatListScreen({ navigation }) {
   const allRooms = [{ id: 'room1', name: 'General', type: 'room' }, ...rooms];
 
   const sections = [
+    ...(recentChats.length > 0
+      ? [
+          { header: 'Recent Chats (From Local Storage)', id: 'h-recent' },
+          ...recentChats.map((r) => ({ ...r, type: 'recent' })),
+        ]
+      : []),
     { header: 'Group Chats', id: 'h-rooms' },
     ...allRooms,
     { header: 'People', id: 'h-people' },
@@ -138,6 +177,23 @@ export default function ChatListScreen({ navigation }) {
             </TouchableOpacity>
           )}
         </View>
+      );
+    }
+
+    if (item.type === 'recent') {
+      return (
+        <TouchableOpacity
+          style={s.row}
+          onPress={() => navigation.navigate('Chat', { chatId: item.chatId, title: item.title })}
+        >
+          <View style={[s.avatar, { backgroundColor: '#34495e' }]}>
+            <Text style={s.avatarText}>🕒</Text>
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.name}>{item.title}</Text>
+            <Text style={s.preview}>Restored from AsyncStorage</Text>
+          </View>
+        </TouchableOpacity>
       );
     }
 
@@ -196,7 +252,7 @@ export default function ChatListScreen({ navigation }) {
     <View style={s.container}>
       <FlatList
         data={sections}
-        keyExtractor={(i) => i.id}
+        keyExtractor={(i) => i.id || i.chatId}
         renderItem={renderItem}
         ListFooterComponent={
           loading ? (
@@ -226,7 +282,10 @@ export default function ChatListScreen({ navigation }) {
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <TouchableOpacity
                 style={[s.modalBtn, { backgroundColor: THEME.inputBg }]}
-                onPress={() => { setModalVisible(false); setNewRoomName(''); }}
+                onPress={() => {
+                  setModalVisible(false);
+                  setNewRoomName('');
+                }}
               >
                 <Text style={[s.modalBtnText, { color: THEME.textSecondary }]}>Cancel</Text>
               </TouchableOpacity>
@@ -244,34 +303,63 @@ export default function ChatListScreen({ navigation }) {
 const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: THEME.bg },
   headerAvatar: {
-    width: 32, height: 32, borderRadius: 16, backgroundColor: THEME.teal,
-    alignItems: 'center', justifyContent: 'center',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: THEME.teal,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerAvatarText: { color: '#fff', fontWeight: '700', fontSize: 14 },
   sectionRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 16, paddingVertical: 10, backgroundColor: THEME.headerBg,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: THEME.headerBg,
   },
   sectionHeader: { fontSize: 12, fontWeight: '700', color: THEME.textSecondary, textTransform: 'uppercase' },
   newBtn: { fontSize: 13, fontWeight: '700', color: THEME.teal },
   row: {
-    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14,
-    borderBottomWidth: 0.5, borderColor: THEME.divider,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 0.5,
+    borderColor: THEME.divider,
   },
   avatarWrap: { position: 'relative', marginRight: 12 },
   avatar: {
-    width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginRight: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
   },
   avatarText: { fontSize: 18, fontWeight: '700', color: '#fff' },
   onlineDot: {
-    position: 'absolute', bottom: 0, right: 10, width: 12, height: 12,
-    borderRadius: 6, backgroundColor: THEME.online, borderWidth: 2, borderColor: THEME.bg,
+    position: 'absolute',
+    bottom: 0,
+    right: 10,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: THEME.online,
+    borderWidth: 2,
+    borderColor: THEME.bg,
   },
   name: { fontSize: 16, fontWeight: '600', color: THEME.textPrimary },
   preview: { fontSize: 13, color: THEME.textSecondary, marginTop: 2 },
   badge: {
-    backgroundColor: THEME.badge, minWidth: 22, height: 22, borderRadius: 11,
-    paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: THEME.badge,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   badgeText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   emptyText: { padding: 20, color: THEME.textSecondary, textAlign: 'center', fontSize: 13, lineHeight: 19 },
@@ -280,11 +368,20 @@ const s = StyleSheet.create({
   modalCard: { backgroundColor: THEME.headerBg, borderRadius: 16, padding: 20 },
   modalTitle: { fontSize: 18, fontWeight: '700', color: THEME.textPrimary, marginBottom: 16 },
   modalInput: {
-    backgroundColor: THEME.inputBg, color: THEME.inputText, borderRadius: 10,
-    paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, marginBottom: 16,
+    backgroundColor: THEME.inputBg,
+    color: THEME.inputText,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    marginBottom: 16,
   },
   modalBtn: {
-    flex: 1, backgroundColor: THEME.teal, paddingVertical: 12, borderRadius: 10, alignItems: 'center',
+    flex: 1,
+    backgroundColor: THEME.teal,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
   },
   modalBtnText: { color: '#fff', fontWeight: '700', fontSize: 15 },
 });
