@@ -14,21 +14,42 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   addDoc,
   collection,
+  doc,
+  increment,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
 } from 'firebase/firestore';
 import { auth, db } from '../firebaseConfig';
 
+function formatTime(ts) {
+  if (!ts) return '';
+  const date = typeof ts.toDate === 'function' ? ts.toDate() : new Date(ts);
+  return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 export default function ChatScreen({ route }) {
-  const { chatId } = route.params || { chatId: 'room1' };
+  const { chatId, otherUid } = route.params || { chatId: 'room1' };
   const [msg, setMsg] = useState('');
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
   const flatListRef = useRef(null);
+  const currentUid = auth.currentUser?.uid;
 
   useEffect(() => {
+    const clearUnread = () => {
+      if (!currentUid) return;
+      setDoc(
+        doc(db, 'chats', chatId),
+        { unreadCounts: { [currentUid]: 0 } },
+        { merge: true }
+      ).catch(() => {});
+    };
+
+    clearUnread();
+
     const q = query(
       collection(db, 'chats', chatId, 'messages'),
       orderBy('createdAt', 'asc')
@@ -39,13 +60,14 @@ export default function ChatScreen({ route }) {
       (snap) => {
         const msgs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         setMessages(msgs);
+        clearUnread();
       },
       (err) => {
         Alert.alert('Could not load messages', err.message);
       }
     );
     return unsub;
-  }, [chatId]);
+  }, [chatId, currentUid]);
 
   const send = async () => {
     const trimmed = msg.trim();
@@ -56,9 +78,22 @@ export default function ChatScreen({ route }) {
       await addDoc(collection(db, 'chats', chatId, 'messages'), {
         text: trimmed,
         createdAt: serverTimestamp(),
-        uid: auth.currentUser?.uid || 'unknown',
+        uid: currentUid || 'unknown',
         senderEmail: auth.currentUser?.email || 'Anonymous',
       });
+
+      const metaUpdate = {
+        lastMessage: trimmed,
+        lastMessageAt: serverTimestamp(),
+        lastSenderId: currentUid || 'unknown',
+      };
+      if (otherUid) {
+        metaUpdate.unreadCounts = {
+          [otherUid]: increment(1),
+        };
+      }
+      await setDoc(doc(db, 'chats', chatId), metaUpdate, { merge: true });
+
       setMsg('');
     } catch (err) {
       Alert.alert('Failed to send message', err.message);
@@ -68,7 +103,8 @@ export default function ChatScreen({ route }) {
   };
 
   const renderItem = ({ item }) => {
-    const isMe = item.uid === auth.currentUser?.uid;
+    const isMe = item.uid === currentUid;
+    const timeStr = formatTime(item.createdAt);
     return (
       <View style={[styles.bubble, isMe ? styles.myBubble : styles.otherBubble]}>
         {!isMe && item.senderEmail ? (
@@ -77,6 +113,11 @@ export default function ChatScreen({ route }) {
         <Text style={[styles.msgText, isMe ? styles.myMsgText : styles.otherMsgText]}>
           {item.text}
         </Text>
+        {timeStr ? (
+          <Text style={[styles.timeText, isMe ? styles.myTimeText : styles.otherTimeText]}>
+            {timeStr}
+          </Text>
+        ) : null}
       </View>
     );
   };
@@ -166,6 +207,17 @@ const styles = StyleSheet.create({
   },
   otherMsgText: {
     color: '#111',
+  },
+  timeText: {
+    fontSize: 10,
+    marginTop: 4,
+    alignSelf: 'flex-end',
+  },
+  myTimeText: {
+    color: 'rgba(255,255,255,0.75)',
+  },
+  otherTimeText: {
+    color: '#94a3b8',
   },
   emptyText: {
     textAlign: 'center',

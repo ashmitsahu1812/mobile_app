@@ -49,7 +49,25 @@ export default function SignInScreen({ navigation }) {
     }
   };
 
-  const handleSignIn = async () => {
+  const formatAuthError = (e) => {
+    switch (e.code) {
+      case 'auth/invalid-credential':
+      case 'auth/user-not-found':
+        return 'Invalid email or password. If you are new, tap "Create Account" below.';
+      case 'auth/email-already-in-use':
+        return 'This email already has an account. Tap "Sign In" instead.';
+      case 'auth/weak-password':
+        return 'Password must be at least 6 characters.';
+      case 'auth/invalid-email':
+        return 'Please enter a valid email address.';
+      case 'auth/network-request-failed':
+        return 'Network error. Check your internet connection and try again.';
+      default:
+        return e.message;
+    }
+  };
+
+  const submitAuth = async (authFn) => {
     if (!email.trim() || !password) {
       setError('Please enter both email and password.');
       return;
@@ -57,41 +75,18 @@ export default function SignInScreen({ navigation }) {
     setError(null);
     setLoading(true);
     try {
-      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      const cred = await authFn(auth, email.trim(), password);
       await saveUserProfile(cred.user);
       navigation.replace('ChatList');
     } catch (e) {
-      if (e.code === 'auth/invalid-credential' || e.code === 'auth/user-not-found') {
-        setError('Invalid email or password. If you do not have an account yet, tap "Create Account" below.');
-      } else {
-        setError(e.message);
-      }
+      setError(formatAuthError(e));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSignUp = async () => {
-    if (!email.trim() || !password) {
-      setError('Please enter both email and password.');
-      return;
-    }
-    setError(null);
-    setLoading(true);
-    try {
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      await saveUserProfile(cred.user);
-      navigation.replace('ChatList');
-    } catch (e) {
-      if (e.code === 'auth/invalid-credential' || e.code === 'auth/user-not-found') {
-        setError('Invalid email or password. If you do not have an account yet, tap "Create Account" below.');
-      } else {
-        setError(e.message);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
+  const handleSignIn = () => submitAuth(signInWithEmailAndPassword);
+  const handleSignUp = () => submitAuth(createUserWithEmailAndPassword);
 
   return (
     <KeyboardAvoidingView

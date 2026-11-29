@@ -16,6 +16,7 @@ const DEFAULT_ROOMS = [{ id: 'room1', name: 'General', type: 'room' }];
 
 export default function ChatListScreen({ navigation }) {
   const [users, setUsers] = useState([]);
+  const [chatMeta, setChatMeta] = useState({});
   const [loading, setLoading] = useState(true);
   const currentUser = auth.currentUser;
 
@@ -36,7 +37,7 @@ export default function ChatListScreen({ navigation }) {
   }, [navigation]);
 
   useEffect(() => {
-    const unsub = onSnapshot(
+    const unsubUsers = onSnapshot(
       collection(db, 'users'),
       (snap) => {
         const list = snap.docs
@@ -50,7 +51,25 @@ export default function ChatListScreen({ navigation }) {
         Alert.alert('Firestore Error', err.message);
       }
     );
-    return unsub;
+
+    const unsubChats = onSnapshot(
+      collection(db, 'chats'),
+      (snap) => {
+        const meta = {};
+        snap.docs.forEach((d) => {
+          meta[d.id] = d.data();
+        });
+        setChatMeta(meta);
+      },
+      (err) => {
+        console.warn('Chat metadata error:', err.message);
+      }
+    );
+
+    return () => {
+      unsubUsers();
+      unsubChats();
+    };
   }, [currentUser?.uid]);
 
   const openRoom = (room) => {
@@ -65,6 +84,7 @@ export default function ChatListScreen({ navigation }) {
     const chatId = [currentUser.uid, otherUser.uid].sort().join('_');
     navigation.navigate('Chat', {
       chatId,
+      otherUid: otherUser.uid,
       title: otherUser.displayName || otherUser.email || 'Direct Message',
     });
   };
@@ -82,6 +102,7 @@ export default function ChatListScreen({ navigation }) {
     }
 
     if (item.type === 'room') {
+      const meta = chatMeta[item.id];
       return (
         <TouchableOpacity style={styles.row} onPress={() => openRoom(item)}>
           <View style={styles.avatar}>
@@ -89,12 +110,18 @@ export default function ChatListScreen({ navigation }) {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{item.name}</Text>
-            <Text style={styles.subtext}>Public group chat</Text>
+            <Text style={styles.subtext} numberOfLines={1}>
+              {meta?.lastMessage || 'Public group chat'}
+            </Text>
           </View>
           <Text style={styles.chevron}>›</Text>
         </TouchableOpacity>
       );
     }
+
+    const dmChatId = currentUser ? [currentUser.uid, item.uid].sort().join('_') : '';
+    const meta = chatMeta[dmChatId];
+    const unreadCount = meta?.unreadCounts?.[currentUser?.uid] || 0;
 
     return (
       <TouchableOpacity style={styles.row} onPress={() => openDirectMessage(item)}>
@@ -104,10 +131,23 @@ export default function ChatListScreen({ navigation }) {
           </Text>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{item.displayName || item.email}</Text>
-          <Text style={styles.subtext}>{item.email}</Text>
+          <Text style={[styles.name, unreadCount > 0 && styles.unreadName]}>
+            {item.displayName || item.email}
+          </Text>
+          <Text
+            style={[styles.subtext, unreadCount > 0 && styles.unreadSubtext]}
+            numberOfLines={1}
+          >
+            {meta?.lastMessage || item.email}
+          </Text>
         </View>
-        <Text style={styles.chevron}>›</Text>
+        {unreadCount > 0 ? (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
+          </View>
+        ) : (
+          <Text style={styles.chevron}>›</Text>
+        )}
       </TouchableOpacity>
     );
   };
@@ -191,10 +231,31 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#111',
   },
+  unreadName: {
+    fontWeight: '700',
+  },
   subtext: {
     fontSize: 13,
     color: '#64748b',
     marginTop: 2,
+  },
+  unreadSubtext: {
+    color: '#111',
+    fontWeight: '600',
+  },
+  badge: {
+    backgroundColor: '#007AFF',
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
   chevron: {
     fontSize: 22,
