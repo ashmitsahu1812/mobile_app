@@ -16,6 +16,7 @@ import {
 } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from '../firebaseConfig';
+import { THEME } from '../theme';
 
 export default function SignInScreen({ navigation }) {
   const [email, setEmail] = useState('');
@@ -25,9 +26,7 @@ export default function SignInScreen({ navigation }) {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        navigation.replace('ChatList');
-      }
+      if (user) navigation.replace('ChatList');
     });
     return unsub;
   }, [navigation]);
@@ -41,6 +40,7 @@ export default function SignInScreen({ navigation }) {
           email: user.email,
           displayName: user.email?.split('@')[0] || 'User',
           lastSeen: serverTimestamp(),
+          online: true,
         },
         { merge: true }
       );
@@ -49,155 +49,117 @@ export default function SignInScreen({ navigation }) {
     }
   };
 
-  const formatAuthError = (e) => {
-    switch (e.code) {
-      case 'auth/invalid-credential':
-      case 'auth/user-not-found':
-        return 'Invalid email or password. If you are new, tap "Create Account" below.';
-      case 'auth/email-already-in-use':
-        return 'This email already has an account. Tap "Sign In" instead.';
-      case 'auth/weak-password':
-        return 'Password must be at least 6 characters.';
-      case 'auth/invalid-email':
-        return 'Please enter a valid email address.';
-      case 'auth/network-request-failed':
-        return 'Network error. Check your internet connection and try again.';
-      default:
-        return e.message;
-    }
+  const fmt = (e) => {
+    const map = {
+      'auth/invalid-credential': 'Wrong email or password.',
+      'auth/user-not-found': 'No account with this email. Tap Create Account.',
+      'auth/email-already-in-use': 'Email already registered. Tap Sign In.',
+      'auth/weak-password': 'Password must be at least 6 characters.',
+      'auth/invalid-email': 'Enter a valid email address.',
+      'auth/network-request-failed': 'Network error — check your internet.',
+    };
+    return map[e.code] || e.message;
   };
 
-  const submitAuth = async (authFn) => {
+  const submit = async (fn) => {
     if (!email.trim() || !password) {
-      setError('Please enter both email and password.');
+      setError('Enter both email and password.');
       return;
     }
     setError(null);
     setLoading(true);
     try {
-      const cred = await authFn(auth, email.trim(), password);
+      const cred = await fn(auth, email.trim(), password);
       await saveUserProfile(cred.user);
       navigation.replace('ChatList');
     } catch (e) {
-      setError(formatAuthError(e));
+      setError(fmt(e));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSignIn = () => submitAuth(signInWithEmailAndPassword);
-  const handleSignUp = () => submitAuth(createUserWithEmailAndPassword);
-
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={s.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      <View style={styles.card}>
-        <Text style={styles.title}>Notify Chat</Text>
-        <Text style={styles.subtitle}>Sign in or create an account to start texting</Text>
+      <View style={s.hero}>
+        <Text style={s.logo}>💬</Text>
+        <Text style={s.title}>Notify</Text>
+        <Text style={s.subtitle}>Simple. Fast. Secure.</Text>
+      </View>
 
+      <View style={s.card}>
         <TextInput
           placeholder="Email"
+          placeholderTextColor={THEME.textSecondary}
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="email-address"
-          style={styles.input}
+          style={s.input}
         />
         <TextInput
-          placeholder="Password (min 6 characters)"
+          placeholder="Password"
+          placeholderTextColor={THEME.textSecondary}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
-          style={styles.input}
+          style={s.input}
         />
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error ? <Text style={s.error}>{error}</Text> : null}
 
         {loading ? (
-          <ActivityIndicator size="large" color="#007AFF" style={{ marginVertical: 12 }} />
+          <ActivityIndicator color={THEME.teal} size="large" style={{ marginVertical: 16 }} />
         ) : (
-          <View style={styles.buttonGroup}>
-            <TouchableOpacity style={styles.primaryButton} onPress={handleSignIn}>
-              <Text style={styles.primaryButtonText}>Sign In</Text>
+          <>
+            <TouchableOpacity style={s.btn} onPress={() => submit(signInWithEmailAndPassword)}>
+              <Text style={s.btnText}>SIGN IN</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.secondaryButton} onPress={handleSignUp}>
-              <Text style={styles.secondaryButtonText}>Create Account</Text>
+            <TouchableOpacity
+              style={[s.btn, s.btnOutline]}
+              onPress={() => submit(createUserWithEmailAndPassword)}
+            >
+              <Text style={[s.btnText, { color: THEME.teal }]}>CREATE ACCOUNT</Text>
             </TouchableOpacity>
-          </View>
+          </>
         )}
       </View>
     </KeyboardAvoidingView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f5f7fb',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 20,
-    shadowColor: '#000',
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: '700',
-    marginBottom: 4,
-    color: '#111',
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 20,
-  },
+const s = StyleSheet.create({
+  container: { flex: 1, backgroundColor: THEME.bg, justifyContent: 'center', padding: 24 },
+  hero: { alignItems: 'center', marginBottom: 32 },
+  logo: { fontSize: 56 },
+  title: { fontSize: 32, fontWeight: '800', color: THEME.headerText, marginTop: 8 },
+  subtitle: { fontSize: 14, color: THEME.textSecondary, marginTop: 4 },
+  card: { backgroundColor: THEME.headerBg, borderRadius: 16, padding: 20 },
   input: {
-    borderWidth: 1,
-    borderColor: '#d0d7de',
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    backgroundColor: THEME.inputBg,
+    color: THEME.inputText,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     fontSize: 16,
     marginBottom: 12,
-    backgroundColor: '#fafafa',
   },
-  error: {
-    color: '#d93025',
-    marginBottom: 12,
-    fontSize: 13,
-  },
-  buttonGroup: {
-    gap: 10,
-  },
-  primaryButton: {
-    backgroundColor: '#007AFF',
-    paddingVertical: 12,
-    borderRadius: 8,
+  error: { color: THEME.danger, marginBottom: 10, fontSize: 13 },
+  btn: {
+    backgroundColor: THEME.teal,
+    paddingVertical: 14,
+    borderRadius: 10,
     alignItems: 'center',
+    marginTop: 6,
   },
-  primaryButtonText: {
-    color: '#fff',
-    fontWeight: '600',
-    fontSize: 16,
+  btnOutline: {
+    backgroundColor: 'transparent',
+    borderWidth: 1.5,
+    borderColor: THEME.teal,
   },
-  secondaryButton: {
-    backgroundColor: '#eef3ff',
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  secondaryButtonText: {
-    color: '#007AFF',
-    fontWeight: '600',
-    fontSize: 16,
-  },
+  btnText: { color: '#fff', fontWeight: '700', fontSize: 15, letterSpacing: 0.5 },
 });
