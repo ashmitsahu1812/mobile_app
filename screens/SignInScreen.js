@@ -61,7 +61,11 @@ export default function SignInScreen({ navigation }) {
       await saveUserProfile(cred.user);
       navigation.replace('ChatList');
     } catch (e) {
-      setError(e.message);
+      if (e.code === 'auth/invalid-credential' || e.code === 'auth/user-not-found') {
+        setError('Invalid email or password. If you do not have an account yet, tap "Create Account" below.');
+      } else {
+        setError(e.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -79,7 +83,11 @@ export default function SignInScreen({ navigation }) {
       await saveUserProfile(cred.user);
       navigation.replace('ChatList');
     } catch (e) {
-      setError(e.message);
+      if (e.code === 'auth/invalid-credential' || e.code === 'auth/user-not-found') {
+        setError('Invalid email or password. If you do not have an account yet, tap "Create Account" below.');
+      } else {
+        setError(e.message);
+      }
     } finally {
       setLoading(false);
     }
@@ -99,6 +107,7 @@ export default function SignInScreen({ navigation }) {
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
+          autoCorrect={false}
           keyboardType="email-address"
           style={styles.input}
         />
