@@ -24,21 +24,28 @@ export function getActiveChatId() {
 
 export async function requestNotificationPermission() {
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync('default', {
-      name: 'Messages',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250],
-      lightColor: '#00a884',
-    });
+    try {
+      await Notifications.setNotificationChannelAsync('default', {
+        name: 'Messages',
+        importance: Notifications.AndroidImportance.MAX,
+      });
+    } catch (err) {
+      console.warn('Notification channel error (harmless in Expo Go):', err.message);
+    }
   }
 
-  const { status: existingStatus } = await Notifications.getPermissionsAsync();
-  let finalStatus = existingStatus;
-  if (existingStatus !== 'granted') {
-    const { status } = await Notifications.requestPermissionsAsync();
-    finalStatus = status;
+  try {
+    const { status: existingStatus } = await Notifications.getPermissionsAsync();
+    let finalStatus = existingStatus;
+    if (existingStatus !== 'granted') {
+      const { status } = await Notifications.requestPermissionsAsync();
+      finalStatus = status;
+    }
+    return finalStatus === 'granted';
+  } catch (err) {
+    console.warn('Notification permissions error:', err.message);
+    return false;
   }
-  return finalStatus === 'granted';
 }
 
 export async function notifyNewMessage({ chatId, title, body }) {
