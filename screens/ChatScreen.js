@@ -48,3 +48,4 @@ export default function ChatScreen({ route }) {
     </View>
   );
 }
+

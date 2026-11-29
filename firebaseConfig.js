@@ -3,14 +3,14 @@ import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
-// TODO: Replace the placeholders with your actual Firebase project values.
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID",
+  apiKey: "AIzaSyAJKzbCuODCCF1c6T6a9pFzWUAg6sxTjf8",
+  authDomain: "notify-bbcb0.firebaseapp.com",
+  projectId: "notify-bbcb0",
+  storageBucket: "notify-bbcb0.firebasestorage.app",
+  messagingSenderId: "430241388207",
+  appId: "1:430241388207:web:501c829dd3297b7039665a",
+  measurementId: "G-RXKGZEK1W2",
 };
 
 const app = initializeApp(firebaseConfig);

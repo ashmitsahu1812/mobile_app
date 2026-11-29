@@ -15,3 +15,4 @@ export default function ChatListScreen({ navigation }) {
     <FlatList data={dummyChats} keyExtractor={(i) => i.id} renderItem={renderItem} />
   );
 }
+
